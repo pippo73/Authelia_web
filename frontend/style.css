@@ -337,8 +337,11 @@ body.advanced label.advanced-only { display: flex; }
 #advancedPanel { display: none; }
 body.advanced #advancedPanel { display: block; }
 
-/* subtle marker so advanced fields are recognizable when revealed */
-body.advanced label.advanced-only > span::after {
+/* Subtle marker so advanced fields are recognizable when revealed.
+   Excludes .help: it is also a direct-child span, and without :not(.help)
+   this rule would win specificity over .help::after and blank out every
+   advanced field's tooltip (content: attr(data-tip) gets overridden). */
+body.advanced label.advanced-only > span:not(.help)::after {
   content: "•";
   margin-left: 5px;
   color: var(--accent);
