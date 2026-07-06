@@ -6,3 +6,6 @@ __pycache__/
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# Local session notes (not for the public repo)
+HANDOVER.md
