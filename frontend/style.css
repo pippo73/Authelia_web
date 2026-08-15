@@ -132,6 +132,26 @@ main { max-width: 980px; margin: 0 auto; padding: 22px; }
   margin-bottom: 18px;
 }
 .card h2 { margin: 0 0 14px; font-size: 15px; }
+
+/* Collapsible sections and items: a chevron replaces the native marker. */
+details > summary { list-style: none; cursor: pointer; user-select: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before {
+  content: "›";
+  display: inline-block;
+  width: 14px;
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 15px;
+  transform: rotate(90deg);
+  transition: transform .12s;
+}
+details:not([open]) > summary::before { transform: rotate(0deg); }
+
+.card > summary { display: flex; align-items: center; }
+.card > summary h2 { margin: 0; }
+.card > summary:hover h2 { color: var(--accent); }
+.card:not([open]) > summary h2 { color: var(--muted); }
 .card h3 { margin: 20px 0 6px; font-size: 13px; color: var(--text); }
 .card h3 small, .card h2 small { color: var(--muted); font-weight: normal; }
 
@@ -234,38 +254,49 @@ button.ghost { background: var(--panel-2); color: var(--text); }
 button.ghost:hover { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: not-allowed; }
 
-/* access_control rules */
-.rule {
+/* One access_control rule / OIDC client / user, collapsible */
+.item {
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px;
   margin-bottom: 12px;
 }
-.rule .grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
-.rule-head {
+.item[open] { padding-bottom: 16px; }
+.item.rule .grid, .item.client .grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.item.user .grid { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.item > .item-head {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 10px;
+  gap: 10px;
 }
-.rule-head .num { font-weight: 600; font-size: 13px; }
+.item[open] > .item-head { margin-bottom: 12px; }
+.item-head .num { font-weight: 600; font-size: 13px; white-space: nowrap; }
+/* one-line digest of the item, so a collapsed row is still identifiable */
+.item-digest {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item[open] .item-digest { opacity: .55; }
+.item-head .btn-del { flex: none; }
 
-/* Users */
-.user {
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 14px;
-  margin-bottom: 12px;
+.list-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: underline;
 }
-.user .grid { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
-.user-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-}
+.link-btn:hover { color: var(--accent); }
+
 .badge {
   font-size: 11px;
   padding: 2px 8px;
@@ -273,6 +304,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   background: var(--panel);
   border: 1px solid var(--border);
   color: var(--muted);
+  white-space: nowrap;
+  flex: none;
 }
 .badge.has-hash { color: var(--ok); border-color: var(--ok); }
 
@@ -291,6 +324,11 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   font-size: 12px;
 }
 .btn-del:hover { background: var(--danger); color: white; }
+
+/* Writing back to the mounted config directory: visually set apart. */
+button.danger-outline { border-color: var(--danger); color: var(--danger); }
+button.danger-outline:hover:not(:disabled) { background: var(--danger); color: white; }
+.local-info { margin: -8px 0 16px; }
 
 .advanced textarea, .output pre {
   min-height: 340px;

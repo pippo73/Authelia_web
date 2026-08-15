@@ -51,14 +51,17 @@
       <input type="file" id="fileInput" accept=".yml,.yaml,text/yaml" />
       <button id="loadSampleBtn" class="ghost" data-i18n="loadbar.sample">Load example</button>
       <button id="newBtn" class="ghost" data-i18n="loadbar.new">New (empty)</button>
+      <button id="loadLocalBtn" class="ghost hidden" data-i18n="local.load">Load from server</button>
+      <button id="saveLocalBtn" class="ghost danger-outline hidden" data-i18n="local.save">Save to server</button>
       <span id="loadStatus" class="status"></span>
     </section>
+    <p id="localInfo" class="hint local-info hidden"></p>
 
     <!-- ===================== CONFIGURATION.YML ===================== -->
     <section id="section-config" class="editor">
       <div class="basic-forms">
-        <div class="card">
-          <h2 data-i18n="card.general">General</h2>
+        <details class="card" open>
+          <summary><h2 data-i18n="card.general">General</h2></summary>
           <div class="grid">
             <label><span data-i18n="field.theme">Theme</span><span class="help" data-i18n-tip="help.theme">?</span>
               <select id="cfg_theme">
@@ -83,10 +86,10 @@
               <input id="cfg_server_address" placeholder="tcp://:9091" />
             </label>
           </div>
-        </div>
+        </details>
 
-        <div class="card">
-          <h2 data-i18n="card.session">Session</h2>
+        <details class="card" open>
+          <summary><h2 data-i18n="card.session">Session</h2></summary>
           <div class="grid">
             <label class="advanced-only"><span data-i18n="field.sessionName">Cookie name</span><span class="help" data-i18n-tip="help.sessionName">?</span>
               <input id="cfg_session_name" placeholder="authelia_session" />
@@ -107,10 +110,10 @@
               <input id="cfg_session_remember_me" placeholder="1M" />
             </label>
           </div>
-        </div>
+        </details>
 
-        <div class="card">
-          <h2 data-i18n="card.accessControl">Access control</h2>
+        <details class="card" open>
+          <summary><h2 data-i18n="card.accessControl">Access control</h2></summary>
           <div class="grid">
             <label><span data-i18n="field.defaultPolicy">Default policy</span><span class="help" data-i18n-tip="help.defaultPolicy">?</span>
               <select id="cfg_default_policy">
@@ -127,11 +130,17 @@
             <small data-i18n="rules.subtitle">(evaluated in order, first match wins)</small></h3>
           <p class="hint" data-i18n="rules.hint"></p>
           <div id="rulesList"></div>
-          <button id="addRuleBtn" class="ghost" data-i18n="rules.add">+ Add rule</button>
-        </div>
+          <div class="list-actions">
+            <button id="addRuleBtn" class="ghost" data-i18n="rules.add">+ Add rule</button>
+            <button class="link-btn" data-toggle-list="rulesList" data-toggle-state="open"
+              data-i18n="common.expandAll">Expand all</button>
+            <button class="link-btn" data-toggle-list="rulesList" data-toggle-state="closed"
+              data-i18n="common.collapseAll">Collapse all</button>
+          </div>
+        </details>
 
-        <div class="card">
-          <h2 data-i18n="card.oidc">Identity Providers (OIDC)</h2>
+        <details class="card" open>
+          <summary><h2 data-i18n="card.oidc">Identity Providers (OIDC)</h2></summary>
           <p class="hint" data-i18n="oidc.hint"></p>
           <div class="grid">
             <label><span data-i18n="oidc.hmacSecret">HMAC secret</span><span class="help" data-i18n-tip="help.oidc.hmacSecret">?</span>
@@ -182,20 +191,32 @@
           <h3><span data-i18n="oidc.clients">Clients</span></h3>
           <p class="hint" data-i18n="oidc.clientsHint"></p>
           <div id="clientsList"></div>
-          <button id="addClientBtn" class="ghost" data-i18n="oidc.addClient">+ Add client</button>
-        </div>
+          <div class="list-actions">
+            <button id="addClientBtn" class="ghost" data-i18n="oidc.addClient">+ Add client</button>
+            <button class="link-btn" data-toggle-list="clientsList" data-toggle-state="open"
+              data-i18n="common.expandAll">Expand all</button>
+            <button class="link-btn" data-toggle-list="clientsList" data-toggle-state="closed"
+              data-i18n="common.collapseAll">Collapse all</button>
+          </div>
+        </details>
       </div>
     </section>
 
     <!-- ===================== USERS_DATABASE.YML ===================== -->
     <section id="section-users" class="editor hidden">
       <div class="basic-forms">
-        <div class="card">
-          <h2 data-i18n="card.users">Users</h2>
+        <details class="card" open>
+          <summary><h2 data-i18n="card.users">Users</h2></summary>
           <p class="hint" data-i18n="users.hint"></p>
           <div id="usersList"></div>
-          <button id="addUserBtn" class="ghost" data-i18n="users.add">+ Add user</button>
-        </div>
+          <div class="list-actions">
+            <button id="addUserBtn" class="ghost" data-i18n="users.add">+ Add user</button>
+            <button class="link-btn" data-toggle-list="usersList" data-toggle-state="open"
+              data-i18n="common.expandAll">Expand all</button>
+            <button class="link-btn" data-toggle-list="usersList" data-toggle-state="closed"
+              data-i18n="common.collapseAll">Collapse all</button>
+          </div>
+        </details>
       </div>
     </section>
 

@@ -8,6 +8,7 @@ Advanced mode works directly on the raw YAML.
 
 import io
 import json
+import os
 from pathlib import Path
 
 from argon2 import PasswordHasher, Type
@@ -27,6 +28,20 @@ LOCALES_DIR = FRONTEND_DIR / "locales"
 # hash call, so unbounded inputs would be an easy DoS vector.
 MAX_YAML_BYTES = 2_000_000
 MAX_PASSWORD_LEN = 1024
+
+# Optional bind mount holding the live Authelia files. Reading is always allowed
+# when the folder is there; writing back stays off unless CONFIG_WRITE is set,
+# because the GUI has no authentication of its own.
+CONFIG_DIR = Path(os.environ.get("CONFIG_DIR", "/app/config"))
+CONFIG_WRITE_ENABLED = os.environ.get("CONFIG_WRITE", "").strip().lower() in {
+    "1", "true", "yes", "on",
+}
+
+# Only these names are ever touched: the request carries a kind, never a path.
+LOCAL_FILE_NAMES = {
+    "config": ("configuration.yml", "configuration.yaml"),
+    "users": ("users_database.yml", "users_database.yaml"),
+}
 
 # Single source of truth for the app version: the VERSION file at repo root.
 try:
@@ -146,6 +161,11 @@ class UsersBuildReq(BaseModel):
 
 class HashReq(BaseModel):
     password: str = Field(max_length=MAX_PASSWORD_LEN)
+
+
+class LocalWriteReq(BaseModel):
+    name: str
+    yaml: str = Field(default="", max_length=MAX_YAML_BYTES)
 
 
 # --- configuration.yml ---------------------------------------------------------
@@ -581,6 +601,84 @@ def api_locales():
 @app.get("/api/version")
 def api_version():
     return {"version": APP_VERSION}
+
+
+# --- Mounted config directory --------------------------------------------------
+def _local_names(kind: str) -> tuple:
+    names = LOCAL_FILE_NAMES.get(kind)
+    if names is None:
+        raise HTTPException(status_code=400, detail="Unknown file kind")
+    return names
+
+
+def _local_existing(kind: str):
+    for name in _local_names(kind):
+        path = CONFIG_DIR / name
+        if path.is_file():
+            return path
+    return None
+
+
+@app.get("/api/local/status")
+def api_local_status():
+    """Report which Authelia files are visible in the mounted directory."""
+    files = {}
+    for kind in LOCAL_FILE_NAMES:
+        path = _local_existing(kind)
+        if path is None:
+            files[kind] = {"present": False}
+            continue
+        stat = path.stat()
+        files[kind] = {
+            "present": True,
+            "name": path.name,
+            "size": stat.st_size,
+            "modified": int(stat.st_mtime),
+        }
+    return {
+        "dir": str(CONFIG_DIR),
+        "write_enabled": CONFIG_WRITE_ENABLED,
+        "files": files,
+    }
+
+
+@app.get("/api/local/read")
+def api_local_read(name: str):
+    path = _local_existing(name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="File not found in the config directory")
+    if path.stat().st_size > MAX_YAML_BYTES:
+        raise HTTPException(status_code=413, detail="File too large")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Cannot read {path.name}: {exc}")
+    return {"name": path.name, "yaml": text}
+
+
+@app.post("/api/local/write")
+def api_local_write(req: LocalWriteReq):
+    if not CONFIG_WRITE_ENABLED:
+        raise HTTPException(
+            status_code=403,
+            detail="Writing to the config directory is disabled (set CONFIG_WRITE=true)",
+        )
+    names = _local_names(req.name)
+    if not req.yaml.strip():
+        raise HTTPException(status_code=400, detail="Empty content")
+    load_yaml(req.yaml)  # never overwrite a live file with invalid YAML
+    path = _local_existing(req.name) or (CONFIG_DIR / names[0])
+    backup = None
+    try:
+        if path.is_file():
+            backup = path.with_name(path.name + ".bak")
+            backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(req.yaml, encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Cannot write {path.name}: {exc}")
+    return {"name": path.name, "backup": backup.name if backup else None}
 
 
 @app.get("/api/health")

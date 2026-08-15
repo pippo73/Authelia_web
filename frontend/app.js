@@ -8,6 +8,7 @@ const state = {
   config: { raw: "", basic: null },
   users: { raw: "", users: [] },
   output: { config: "", users: "" },
+  local: { dir: "", write_enabled: false, files: {} },
 };
 
 const FILE_NAMES = { config: "configuration.yml", users: "users_database.yml" };
@@ -55,6 +56,7 @@ function setActiveFile(file) {
   $("advancedFileLabel").textContent = FILE_NAMES[file];
   refreshRaw();
   refreshOutput();
+  updateLocalUi();
   setStatus("loadStatus", "", "");
   setStatus("genStatus", "", "");
 }
@@ -101,6 +103,106 @@ async function loadText(text) {
   }
 }
 
+// ------------------------------------------------------------------ Mounted config dir
+// Optional: when the Authelia files are bind-mounted into the container they can
+// be read straight from disk. Writing back is off unless CONFIG_WRITE is set on
+// the server, and is then guarded by three confirmations.
+async function refreshLocalStatus() {
+  try {
+    const res = await fetch("/api/local/status");
+    if (!res.ok) throw new Error(res.statusText);
+    state.local = await res.json();
+  } catch (_) {
+    state.local = { dir: "", write_enabled: false, files: {} };
+  }
+  updateLocalUi();
+}
+
+function updateLocalUi() {
+  const info = state.local.files[state.activeFile] || { present: false };
+  const dir = state.local.dir;
+  $("loadLocalBtn").classList.toggle("hidden", !info.present);
+  $("saveLocalBtn").classList.toggle("hidden", !state.local.write_enabled);
+  $("saveLocalBtn").disabled = !state.local.write_enabled;
+
+  const line = $("localInfo");
+  if (!dir || (!info.present && !state.local.write_enabled)) {
+    line.classList.add("hidden");
+    return;
+  }
+  line.classList.remove("hidden");
+  line.textContent = info.present
+    ? t("local.info", {
+        dir,
+        name: info.name,
+        date: new Date(info.modified * 1000).toLocaleString(),
+      })
+    : t("local.infoNone", { dir, file: FILE_NAMES[state.activeFile] });
+}
+
+async function loadFromServer() {
+  try {
+    const res = await fetch("/api/local/read?name=" + encodeURIComponent(state.activeFile));
+    if (!res.ok) {
+      let msg = res.statusText;
+      try { msg = (await res.json()).detail || msg; } catch (_) {}
+      throw new Error(msg);
+    }
+    const { name, yaml } = await res.json();
+    await loadText(yaml);
+    setStatus("loadStatus", t("local.loaded", { name }), "ok");
+  } catch (e) {
+    setStatus("loadStatus", t("status.error", { msg: e.message }), "err");
+  }
+}
+
+async function saveToServer() {
+  const file = state.activeFile;
+  const yamlOut = state.output[file];
+  if (!yamlOut) {
+    setStatus("genStatus", t("local.needGenerate"), "err");
+    return;
+  }
+  const info = state.local.files[file] || {};
+  const name = info.name || FILE_NAMES[file];
+  const dir = state.local.dir;
+  if (!confirm(t("local.confirm1", { name, dir }))) return;
+  if (!confirm(t("local.confirm2", { name }))) return;
+  if (!confirm(t("local.confirm3", { name }))) return;
+  try {
+    const res = await api("/api/local/write", { name: file, yaml: yamlOut });
+    setStatus("genStatus", t("local.saved", { name: res.name, backup: res.backup || "-" }), "ok");
+    await refreshLocalStatus();
+  } catch (e) {
+    setStatus("genStatus", t("status.error", { msg: e.message }), "err");
+  }
+}
+
+// ------------------------------------------------------------------ Collapsible items
+// A rule / OIDC client / user is a <details> so long configs stay readable: the
+// closed header shows a one-line digest built by `summarize`, kept in sync while
+// the fields are edited. Collapsed inputs stay in the DOM, so collect*() still
+// sees them.
+function itemBox(kind, label, open, summarize) {
+  const box = el("details", "item " + kind);
+  box.open = !!open;
+
+  const head = el("summary", "item-head");
+  head.appendChild(el("span", "num", label));
+  const digest = el("span", "item-digest");
+  head.appendChild(digest);
+  const del = el("button", "btn-del", t("common.delete"));
+  // the button lives inside <summary>: without this a delete also toggles it
+  del.onclick = (e) => { e.preventDefault(); e.stopPropagation(); box.remove(); };
+  head.appendChild(del);
+  box.appendChild(head);
+
+  box.refreshSummary = () => { digest.textContent = summarize(box); };
+  box.addEventListener("input", box.refreshSummary);
+  box.addEventListener("change", box.refreshSummary);
+  return box;
+}
+
 // ------------------------------------------------------------------ Config forms
 function fillInput(id, value) { $(id).value = value == null ? "" : value; }
 
@@ -141,14 +243,12 @@ function renderRules(rules) {
   rules.forEach((r, i) => list.appendChild(ruleRow(r, i)));
 }
 
-function ruleRow(rule, index) {
-  const box = el("div", "rule");
-  const head = el("div", "rule-head");
-  head.appendChild(el("span", "num", t("rule.label", { n: index + 1 })));
-  const del = el("button", "btn-del", t("common.delete"));
-  del.onclick = () => box.remove();
-  head.appendChild(del);
-  box.appendChild(head);
+function ruleRow(rule, index, open) {
+  const box = itemBox("rule", t("rule.label", { n: index + 1 }), open, (b) => {
+    const domains = b.querySelector(".r-domain").value.trim();
+    const policy = b.querySelector(".r-policy").value;
+    return [domains || t("item.noDomain"), policy].filter(Boolean).join(" · ");
+  });
 
   const grid = el("div", "grid");
   const join = (a) => (Array.isArray(a) ? a.join(", ") : a || "");
@@ -169,12 +269,13 @@ function ruleRow(rule, index) {
       <input class="r-networks" value="${esc(join(rule.networks))}" placeholder="192.168.1.0/24" /></label>
   `;
   box.appendChild(grid);
+  box.refreshSummary();
   return box;
 }
 
 function collectRules() {
   const split = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
-  return [...document.querySelectorAll("#rulesList .rule")].map((box) => ({
+  return [...document.querySelectorAll("#rulesList .item")].map((box) => ({
     domain: split(box.querySelector(".r-domain").value),
     policy: box.querySelector(".r-policy").value,
     subject: split(box.querySelector(".r-subject").value),
@@ -191,14 +292,15 @@ function renderClients(list) {
   clients.forEach((c, i) => container.appendChild(clientRow(c, i)));
 }
 
-function clientRow(client, index) {
-  const box = el("div", "rule");
-  const head = el("div", "rule-head");
-  head.appendChild(el("span", "num", t("client.label", { n: index + 1 })));
-  const del = el("button", "btn-del", t("common.delete"));
-  del.onclick = () => box.remove();
-  head.appendChild(del);
-  box.appendChild(head);
+function clientRow(client, index, open) {
+  const box = itemBox("client", t("client.label", { n: index + 1 }), open, (b) => {
+    const id = b.querySelector(".c-id").value.trim();
+    const name = b.querySelector(".c-name").value.trim();
+    const policy = b.querySelector(".c-policy").value;
+    const head = id || t("item.noClientId");
+    return [name && name !== id ? `${head} (${name})` : head, policy]
+      .filter(Boolean).join(" · ");
+  });
 
   const grid = el("div", "grid");
   const join = (a) => (Array.isArray(a) ? a.join(", ") : a || "");
@@ -276,6 +378,7 @@ function clientRow(client, index) {
   `;
   box.appendChild(grid);
   grid.querySelector(".btn-hash").onclick = () => hashSecret(grid.querySelector(".c-secret"));
+  box.refreshSummary();
   return box;
 }
 
@@ -296,7 +399,7 @@ async function hashSecret(input) {
 
 function collectClients() {
   const split = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
-  return [...document.querySelectorAll("#clientsList .rule")].map((box) => ({
+  return [...document.querySelectorAll("#clientsList .item")].map((box) => ({
     client_id: box.querySelector(".c-id").value,
     client_name: box.querySelector(".c-name").value,
     client_secret: box.querySelector(".c-secret").value,
@@ -370,16 +473,17 @@ function renderUsers(list) {
   users.forEach((u, i) => container.appendChild(userRow(u, i)));
 }
 
-function userRow(user, index) {
-  const box = el("div", "user");
-  const head = el("div", "user-head");
+function userRow(user, index, open) {
+  const box = itemBox("user", t("user.label", { n: index + 1 }), open, (b) => {
+    const username = b.querySelector(".u-username").value.trim();
+    const displayname = b.querySelector(".u-displayname").value.trim();
+    const head = username || t("item.noUsername");
+    return displayname && displayname !== username ? `${head} (${displayname})` : head;
+  });
   const hasHash = !!(user.password && String(user.password).trim());
-  head.innerHTML = `<span class="num">${esc(t("user.label", { n: index + 1 }))}</span>
-    <span class="badge ${hasHash ? "has-hash" : ""}">${esc(hasHash ? t("user.hashPresent") : t("user.noPassword"))}</span>`;
-  const del = el("button", "btn-del", t("common.delete"));
-  del.onclick = () => box.remove();
-  head.appendChild(del);
-  box.appendChild(head);
+  const badge = el("span", "badge" + (hasHash ? " has-hash" : ""),
+    esc(hasHash ? t("user.hashPresent") : t("user.noPassword")));
+  box.querySelector(".item-head").insertBefore(badge, box.querySelector(".btn-del"));
   // keep the existing hash as hidden data on the element
   box.dataset.password = user.password || "";
 
@@ -400,11 +504,12 @@ function userRow(user, index) {
     </label>
   `;
   box.appendChild(grid);
+  box.refreshSummary();
   return box;
 }
 
 function collectUsers() {
-  return [...document.querySelectorAll("#usersList .user")].map((box) => ({
+  return [...document.querySelectorAll("#usersList .item")].map((box) => ({
     username: box.querySelector(".u-username").value,
     displayname: box.querySelector(".u-displayname").value,
     email: box.querySelector(".u-email").value,
@@ -563,10 +668,17 @@ async function changeLanguage(code) {
   const rules = collectRules();
   const users = collectUsers();
   const clients = collectClients();
+  const openFlags = (id) => [...$(id).children].map((d) => d.open);
+  const wasOpen = { rulesList: openFlags("rulesList"), usersList: openFlags("usersList"),
+    clientsList: openFlags("clientsList") };
   await I18n.setLanguage(code);
   renderRules(rules);
   renderUsers(users);
   renderClients(clients);
+  for (const id in wasOpen) {
+    [...$(id).children].forEach((d, i) => (d.open = !!wasOpen[id][i]));
+  }
+  updateLocalUi();
 }
 
 // ------------------------------------------------------------------ Theme
@@ -617,13 +729,14 @@ function wireEvents() {
   $("loadSampleBtn").onclick = loadSample;
   $("newBtn").onclick = loadEmpty;
 
+  // a freshly added item opens expanded: it is the one being worked on
   $("addRuleBtn").onclick = () =>
     $("rulesList").appendChild(ruleRow({ domain: [], policy: "", subject: [], resources: [], networks: [] },
-      $("rulesList").children.length));
+      $("rulesList").children.length, true));
   $("addUserBtn").onclick = () =>
     $("usersList").appendChild(userRow(
       { username: "", displayname: "", email: "", groups: [], disabled: false, password: "" },
-      $("usersList").children.length));
+      $("usersList").children.length, true));
   $("addClientBtn").onclick = () =>
     $("clientsList").appendChild(clientRow(
       { client_id: "", client_name: "", client_secret: "", public: false, authorization_policy: "",
@@ -635,7 +748,17 @@ function wireEvents() {
         sector_identifier_uri: "", request_uris: [], jwks_uri: "",
         revocation_endpoint_auth_method: "", introspection_endpoint_auth_method: "",
         allow_multiple_auth_methods: false, require_pushed_authorization_requests: false },
-      $("clientsList").children.length));
+      $("clientsList").children.length, true));
+
+  document.querySelectorAll("[data-toggle-list]").forEach((btn) => {
+    btn.onclick = () => {
+      const open = btn.dataset.toggleState === "open";
+      $(btn.dataset.toggleList).querySelectorAll("details").forEach((d) => (d.open = open));
+    };
+  });
+
+  $("loadLocalBtn").onclick = loadFromServer;
+  $("saveLocalBtn").onclick = saveToServer;
 
   $("applyRawBtn").onclick = () => loadText($("rawYaml").value);
   $("generateBtn").onclick = generate;
@@ -659,6 +782,7 @@ async function init() {
   initTheme();
   initVersion();
   await initLanguage();
+  await refreshLocalStatus();
   setActiveFile("config");
 }
 

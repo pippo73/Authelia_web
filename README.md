@@ -1,6 +1,6 @@
 # Authelia Config GUI
 
-**Version: v0.1.3**
+**Version: v0.2.0**
 
 A simple web interface for **uploading, editing and generating** Authelia’s
 configuration files (`configuration.yml` and `users_database.yml`), which
@@ -35,6 +35,50 @@ uvicorn backend.app:app --reload --port 8080
    re-reads the base values from the YAML.
 5. **Generate file** → check the result → **Download** or **Copy** and upload it
    to the Authelia server.
+
+Long configurations stay readable: every section is a collapsible card, and each
+access control rule, OIDC client and user is a collapsed row showing a one-line
+digest (domain and policy, client id, username). Click a row to work on it alone;
+*Expand all* / *Collapse all* act on a whole list.
+
+## Reading the files from a bind mount
+
+If the folder holding `configuration.yml` and `users_database.yml` is mounted at
+`/app/config`, the GUI can read them directly — no upload needed:
+
+```yaml
+volumes:
+  - /path/to/authelia:/app/config:ro
+```
+
+A **Load from server** button then appears for whichever file is found, along
+with a line stating the path and its last modification time. Nothing is loaded
+automatically: it always takes a click, so a mounted file never silently
+replaces what you are editing.
+
+Recognised names are `configuration.yml` / `configuration.yaml` and
+`users_database.yml` / `users_database.yaml`. The mount point can be moved with
+the `CONFIG_DIR` environment variable.
+
+### Writing back (off by default)
+
+Writing to the mounted folder is disabled unless you ask for it:
+
+```yaml
+volumes:
+  - /path/to/authelia:/app/config      # note: no :ro
+environment:
+  CONFIG_WRITE: "true"
+```
+
+A **Save to server** button then appears. It writes the **generated** file (press
+*Generate file* first), asks for **three** confirmations, copies the previous
+content to `<name>.bak` and replaces the file atomically. Invalid YAML is
+rejected before anything is touched.
+
+The container runs as uid 10001, so the mounted folder must be writable by that
+user. Keep in mind the GUI has no authentication: with `CONFIG_WRITE` enabled,
+anyone who can reach it can rewrite your Authelia configuration.
 
 ### User passwords
 

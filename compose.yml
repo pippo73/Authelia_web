@@ -5,3 +5,11 @@ services:
     ports:
       - "8089:8080"
     restart: unless-stopped
+    # Optional: mount the folder holding configuration.yml / users_database.yml
+    # to load them straight from the server ("Load from server").
+    # volumes:
+    #   - /path/to/authelia:/app/config:ro
+    # Writing back is off by default. To enable the "Save to server" button drop
+    # the :ro above, make the folder writable by uid 10001, and set:
+    # environment:
+    #   CONFIG_WRITE: "true"
