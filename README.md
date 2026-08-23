@@ -1,5 +1,7 @@
 # Authelia Config GUI
 
+First of all, I'm not a coder at all. This project was totally done with vibe coding. If you have any suggestions you are welcome. I will be glad to take it in consideration, but don't start any kind of flames about that!
+
 **Version: v0.2.1**
 
 A simple web interface for **uploading, editing and generating** Authelia’s
