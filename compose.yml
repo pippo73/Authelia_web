@@ -9,7 +9,12 @@ services:
     # to load them straight from the server ("Load from server").
     # volumes:
     #   - /path/to/authelia:/app/config:ro
+    #
     # Writing back is off by default. To enable the "Save to server" button drop
-    # the :ro above, make the folder writable by uid 10001, and set:
+    # the :ro above and set:
     # environment:
     #   CONFIG_WRITE: "true"
+    #
+    # If Authelia runs under its own uid/gid, run this container as the same
+    # user so the files it writes stay readable by Authelia:
+    # user: "1000:1000"

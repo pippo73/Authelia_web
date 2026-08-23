@@ -1,6 +1,6 @@
 # Authelia Config GUI
 
-**Version: v0.2.0**
+**Version: v0.2.1**
 
 A simple web interface for **uploading, editing and generating** Authelia’s
 configuration files (`configuration.yml` and `users_database.yml`), which
@@ -74,11 +74,28 @@ environment:
 A **Save to server** button then appears. It writes the **generated** file (press
 *Generate file* first), asks for **three** confirmations, copies the previous
 content to `<name>.bak` and replaces the file atomically. Invalid YAML is
-rejected before anything is touched.
+rejected before anything is touched. The previous file's permissions (and, where
+allowed, its owner) are carried over to the new one.
 
-The container runs as uid 10001, so the mounted folder must be writable by that
-user. Keep in mind the GUI has no authentication: with `CONFIG_WRITE` enabled,
-anyone who can reach it can rewrite your Authelia configuration.
+Until `CONFIG_WRITE` is set there is no Save button at all — the line under the
+buttons says so, so it is not mistaken for a bug.
+
+Keep in mind the GUI has no authentication: with `CONFIG_WRITE` enabled, anyone
+who can reach it can rewrite your Authelia configuration.
+
+### Running as Authelia's uid/gid
+
+By default the container runs as uid 10001, which usually cannot write into a
+folder owned by Authelia — and files it did manage to write would carry the
+wrong owner. Rather than changing the ownership of your Authelia files (which
+breaks Authelia), run the container as that same user:
+
+```yaml
+user: "1000:1000"   # the uid:gid Authelia runs as
+```
+
+That is plain Docker, no image rebuild and no extra environment variables; the
+container still never runs as root.
 
 ### User passwords
 

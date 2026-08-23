@@ -9,6 +9,8 @@ Advanced mode works directly on the raw YAML.
 import io
 import json
 import os
+import shutil
+import stat as stat_mod
 from pathlib import Path
 
 from argon2 import PasswordHasher, Type
@@ -628,12 +630,12 @@ def api_local_status():
         if path is None:
             files[kind] = {"present": False}
             continue
-        stat = path.stat()
+        info = path.stat()
         files[kind] = {
             "present": True,
             "name": path.name,
-            "size": stat.st_size,
-            "modified": int(stat.st_mtime),
+            "size": info.st_size,
+            "modified": int(info.st_mtime),
         }
     return {
         "dir": str(CONFIG_DIR),
@@ -669,16 +671,32 @@ def api_local_write(req: LocalWriteReq):
     load_yaml(req.yaml)  # never overwrite a live file with invalid YAML
     path = _local_existing(req.name) or (CONFIG_DIR / names[0])
     backup = None
+    # Replacing the file creates a new inode: carry the previous mode and owner
+    # over, otherwise Authelia (often running under a different uid) can end up
+    # unable to read its own configuration.
+    before = path.stat() if path.is_file() else None
     try:
-        if path.is_file():
+        if before is not None:
             backup = path.with_name(path.name + ".bak")
-            backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+            shutil.copy2(path, backup)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(req.yaml, encoding="utf-8")
+        if before is not None:
+            os.chmod(tmp, stat_mod.S_IMODE(before.st_mode))
+            _copy_owner(before, tmp)
+            _copy_owner(before, backup)
         os.replace(tmp, path)
     except OSError as exc:
         raise HTTPException(status_code=500, detail=f"Cannot write {path.name}: {exc}")
     return {"name": path.name, "backup": backup.name if backup else None}
+
+
+def _copy_owner(source_stat, target: Path) -> None:
+    """Best effort: only root, or a process already owning the file, can chown."""
+    try:
+        os.chown(target, source_stat.st_uid, source_stat.st_gid)
+    except (AttributeError, OSError):
+        pass
 
 
 @app.get("/api/health")

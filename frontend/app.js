@@ -131,13 +131,18 @@ function updateLocalUi() {
     return;
   }
   line.classList.remove("hidden");
-  line.textContent = info.present
-    ? t("local.info", {
-        dir,
-        name: info.name,
-        date: new Date(info.modified * 1000).toLocaleString(),
-      })
-    : t("local.infoNone", { dir, file: FILE_NAMES[state.activeFile] });
+  const parts = [
+    info.present
+      ? t("local.info", {
+          dir,
+          name: info.name,
+          date: new Date(info.modified * 1000).toLocaleString(),
+        })
+      : t("local.infoNone", { dir, file: FILE_NAMES[state.activeFile] }),
+  ];
+  // the Save button is hidden, not disabled: say why, or it looks like a bug
+  if (!state.local.write_enabled) parts.push(t("local.writeDisabled"));
+  line.textContent = parts.join(" — ");
 }
 
 async function loadFromServer() {
@@ -563,12 +568,32 @@ function download() {
 }
 
 async function copyOutput() {
+  const text = state.output[state.activeFile];
   try {
-    await navigator.clipboard.writeText(state.output[state.activeFile]);
+    // navigator.clipboard only exists in a secure context: over plain http on a
+    // LAN address (the usual way this tool is reached) it is undefined.
+    if (window.isSecureContext && navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      copyViaSelection(text);
+    }
     setStatus("genStatus", t("status.copied"), "ok");
   } catch (_) {
     setStatus("genStatus", t("status.copyFailed"), "err");
   }
+}
+
+// Fallback for non-secure contexts: copy from an off-screen textarea.
+function copyViaSelection(text) {
+  const area = el("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.cssText = "position:fixed;top:-1000px;opacity:0";
+  document.body.appendChild(area);
+  area.select();
+  const ok = document.execCommand("copy");
+  area.remove();
+  if (!ok) throw new Error("copy rejected");
 }
 
 // ------------------------------------------------------------------ Samples
